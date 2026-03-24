@@ -2,7 +2,7 @@
 <html lang="zh-TW">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-temperature=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>亮亮的貪食蛇挑戰</title>
   <style>
     body {
@@ -82,21 +82,41 @@
       left: 5%;
     }
     .fade-text.show { opacity: 1; }
+    #playerName {
+      width: 80%;
+      max-width: 300px;
+      padding: 12px 16px;
+      margin-bottom: 14px;
+      border-radius: 8px;
+      border: none;
+      font-size: 16px;
+    }
+    #leaderboard {
+      margin-top: 20px;
+      font-size: 14px;
+      color: #bdc3c7;
+      width: 80%;
+      max-width: 320px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      padding-top: 12px;
+    }
   </style>
 </head>
 <body>
   <div id="game-header">
-    <span>分數：<span id="score">0</span> / 10</span>
+    <span>分數：<span id="score">0</span> / <span id="targetScore">10</span></span>
     <span>時間：<span id="timer">180</span>s</span>
   </div>
   <canvas id="gameCanvas" width="400" height="400"></canvas>
   <div id="menu">
     <h1>貪食蛇挑戰</h1>
-    <p>目標：3 分鐘內拿到 100 分！</p>
+    <p>目標：3 分鐘內累積 <span id="menuTarget">10</span> 分！</p>
+    <input type="text" id="playerName" placeholder="請輸入你的名字" />
     <p style="font-size: 14px; color: #bdc3c7;">鍵盤方向鍵或螢幕滑動皆可操作</p>
     <button class="btn-easy" onclick="startGame(150)">簡單（慢速）</button>
     <button class="btn-normal" onclick="startGame(100)">普通（中速）</button>
     <button class="btn-hard" onclick="startGame(60)">困難（快速）</button>
+    <div id="leaderboard">排行榜功能即將推出...</div>
   </div>
   <div id="overlay">
     <div id="message" class="fade-text"></div>
@@ -104,6 +124,14 @@
   </div>
 
   <script>
+    const WEBHOOK_URL = '';
+    const WIN_SCORE = 10;
+    const params = new URLSearchParams(window.location.search);
+    const customMessage = params.get('msg');
+
+    document.getElementById('targetScore').textContent = WIN_SCORE;
+    document.getElementById('menuTarget').textContent = WIN_SCORE;
+
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
     const box = 20;
@@ -114,6 +142,7 @@
     const overlay = document.getElementById('overlay');
     const messageEl = document.getElementById('message');
     const restartBtn = document.getElementById('restart-btn');
+    const nameInput = document.getElementById('playerName');
 
     let snake = [];
     let d = null;
@@ -128,14 +157,16 @@
     let specialFoodInterval = null;
     let touchStartX = 0;
     let touchStartY = 0;
+    let playerName = '';
+    let gameStartTime = 0;
 
     document.addEventListener('keydown', direction);
     function direction(event) {
       const key = event.keyCode;
-      if (key == 37 && d != 'RIGHT') d = 'LEFT';
-      else if (key == 38 && d != 'DOWN') d = 'UP';
-      else if (key == 39 && d != 'LEFT') d = 'RIGHT';
-      else if (key == 40 && d != 'UP') d = 'DOWN';
+      if (key === 37 && d !== 'RIGHT') d = 'LEFT';
+      else if (key === 38 && d !== 'DOWN') d = 'UP';
+      else if (key === 39 && d !== 'LEFT') d = 'RIGHT';
+      else if (key === 40 && d !== 'UP') d = 'DOWN';
     }
 
     canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
@@ -155,11 +186,11 @@
       const dy = endY - startY;
       if (Math.abs(dx) < 30 && Math.abs(dy) < 30) return;
       if (Math.abs(dx) > Math.abs(dy)) {
-        if (dx > 0 && d != 'LEFT') d = 'RIGHT';
-        else if (dx < 0 && d != 'RIGHT') d = 'LEFT';
+        if (dx > 0 && d !== 'LEFT') d = 'RIGHT';
+        else if (dx < 0 && d !== 'RIGHT') d = 'LEFT';
       } else {
-        if (dy > 0 && d != 'UP') d = 'DOWN';
-        else if (dy < 0 && d != 'DOWN') d = 'UP';
+        if (dy > 0 && d !== 'UP') d = 'DOWN';
+        else if (dy < 0 && d !== 'DOWN') d = 'UP';
       }
     }
 
@@ -177,6 +208,12 @@
     }
 
     function startGame(selectedSpeed) {
+      const enteredName = nameInput.value.trim();
+      if (!enteredName) {
+        alert('請先輸入名字再開始挑戰！');
+        return;
+      }
+      playerName = enteredName;
       speed = selectedSpeed;
       resetState();
       menu.style.display = 'none';
@@ -184,6 +221,7 @@
       header.style.display = 'flex';
       snake[0] = { x: 9 * box, y: 10 * box };
       food = spawnFood();
+      gameStartTime = performance.now();
       gameInterval = setInterval(draw, speed);
       timerInterval = setInterval(updateTimer, 1000);
       specialFoodInterval = setInterval(spawnSpecialFood, 10000);
@@ -216,15 +254,29 @@
     async function triggerWinEffect() {
       overlay.style.display = 'flex';
       overlay.style.backgroundColor = 'rgba(0, 0, 0, 0.95)';
-      const messages = ['亮亮真厲害！', '現在慶祝還太早！', '趕快前往下一站吧！'];
+      const defaultMessages = ['亮亮真厲害！', '現在慶祝還太早！', '趕快前往下一站吧！'];
+      const messages = customMessage ? [customMessage, ...defaultMessages] : defaultMessages;
       for (const text of messages) {
         messageEl.innerText = text;
         messageEl.classList.add('show');
         await new Promise((r) => setTimeout(r, 2000));
         messageEl.classList.remove('show');
-        await new Promise((r) => setTimeout(r, 1000));
+        await new Promise((r) => setTimeout(r, 800));
       }
       restartBtn.style.display = 'block';
+    }
+
+    function sendScore(elapsed) {
+      if (!WEBHOOK_URL) return;
+      try {
+        fetch(WEBHOOK_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: playerName, timeElapsed: elapsed })
+        });
+      } catch (err) {
+        console.error('Webhook 傳送失敗', err);
+      }
     }
 
     function endGame(isWin, text = '') {
@@ -233,6 +285,8 @@
       clearInterval(specialFoodInterval);
       isGameOver = true;
       if (isWin) {
+        const elapsedSeconds = ((performance.now() - gameStartTime) / 1000).toFixed(2);
+        sendScore(elapsedSeconds);
         triggerWinEffect();
       } else {
         alert('失敗重來一次！\n' + text);
@@ -284,7 +338,7 @@
       }
       snake.unshift(newHead);
       scoreEl.textContent = score;
-      if (score >= 10) {
+      if (score >= WIN_SCORE) {
         endGame(true);
       }
     }
